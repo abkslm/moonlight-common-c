@@ -443,6 +443,10 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
 
             snprintf(payloadStr, sizeof(payloadStr), "%u", (unsigned int)PYROWAVE_FEATURE_RECORD_FRAMING);
             err |= addAttributeString(&optionHead, "x-ss-video[0].pyrowaveFeatures", payloadStr);
+            if (StreamConfig.pyrowaveLinkMbps > 0) {
+                snprintf(payloadStr, sizeof(payloadStr), "%d", StreamConfig.pyrowaveLinkMbps);
+                err |= addAttributeString(&optionHead, "x-ss-video[0].pyrowaveLinkMbps", payloadStr);
+            }
         }
         else if (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_AV1) {
             err |= addAttributeString(&optionHead, "x-nv-vqos[0].bitStreamFormat", "2");
