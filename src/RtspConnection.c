@@ -1,5 +1,6 @@
 #include "Limelight-internal.h"
 #include "Rtsp.h"
+#include "PyroWaveNegotiation.h"
 
 #define RTSP_CONNECT_TIMEOUT_SEC 10
 #define RTSP_RECEIVE_TIMEOUT_SEC 15
@@ -932,6 +933,10 @@ const char* LiGetHostPyroWaveBitstreamId(void) {
     return hostPyroWaveBitstreamId;
 }
 
+int LiGetPyroWaveBitStreamFormat(void) {
+    return (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_PYROWAVE) ? NegotiatedPyroWaveBitStreamFormat : 0;
+}
+
 bool parseSdpAttributeToUInt(const char* payload, const char* name, uint32_t* val) {
     // Find the entry for the specified attribute name
     char* attribute = strstr(payload, name);
@@ -1122,22 +1127,21 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
                                  hostPyroWaveBitstreamId, sizeof(hostPyroWaveBitstreamId));
 
         // PyroWave is only ever requested explicitly by the client, so it takes
-        // precedence whenever the host advertises it. Some PyroWave hosts omit the
-        // "PYROWAVE/90000" DESCRIBE marker, so the capability bits decide.
-        if ((StreamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) &&
-                (serverInfo->serverCodecModeSupport & SCM_PYROWAVE)) {
-            if ((serverInfo->serverCodecModeSupport & SCM_PYROWAVE_HDR10_444) && (StreamConfig.supportedVideoFormats & VIDEO_FORMAT_PYROWAVE_HDR10_444)) {
-                NegotiatedVideoFormat = VIDEO_FORMAT_PYROWAVE_HDR10_444;
-            }
-            else if ((serverInfo->serverCodecModeSupport & SCM_PYROWAVE_HDR10) && (StreamConfig.supportedVideoFormats & VIDEO_FORMAT_PYROWAVE_HDR10)) {
-                NegotiatedVideoFormat = VIDEO_FORMAT_PYROWAVE_HDR10;
-            }
-            else if ((serverInfo->serverCodecModeSupport & SCM_PYROWAVE_444) && (StreamConfig.supportedVideoFormats & VIDEO_FORMAT_PYROWAVE_444)) {
-                NegotiatedVideoFormat = VIDEO_FORMAT_PYROWAVE_444;
-            }
-            else {
-                NegotiatedVideoFormat = VIDEO_FORMAT_PYROWAVE;
-            }
+        // precedence whenever the host offers it, with either the upstream-reserved
+        // or the older Vibepollo wire values (see PyroWaveNegotiation.h).
+        int pyroWaveFormat = choosePyroWaveFormat(StreamConfig.supportedVideoFormats,
+                                                  serverInfo->serverCodecModeSupport,
+                                                  response.payload, &NegotiatedPyroWaveBitStreamFormat);
+        if (pyroWaveFormat == 0 && (StreamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) &&
+                (serverInfo->serverCodecModeSupport & SCM_PYROWAVE_LEGACY)) {
+            Limelog("Host sets bit 0x%x without a PyroWave DESCRIBE offer (MPEG-2, not PyroWave); not negotiating PyroWave\n",
+                    SCM_PYROWAVE_LEGACY);
+        }
+        if (pyroWaveFormat != 0) {
+            NegotiatedVideoFormat = pyroWaveFormat;
+            Limelog("Negotiated PyroWave 0x%x with %s wire values (bitStreamFormat %d)\n", pyroWaveFormat,
+                    NegotiatedPyroWaveBitStreamFormat == PYROWAVE_BITSTREAM_FORMAT ? "upstream" : "legacy Vibepollo",
+                    NegotiatedPyroWaveBitStreamFormat);
 
             if (hostPyroWaveBitstreamId[0] == '\0') {
                 Limelog("PyroWave host did not advertise its bitstream revision (expected %s)\n", PYROWAVE_BITSTREAM_ID);

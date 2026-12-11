@@ -434,7 +434,10 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
         err |= addAttributeString(&optionHead, "x-nv-video[0].videoEncoderSlicesPerFrame", payloadStr);
 
         if (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_PYROWAVE) {
-            err |= addAttributeString(&optionHead, "x-nv-vqos[0].bitStreamFormat", "3");
+            // 100 for hosts with the upstream-reserved values, 3 for Vibepollo 2.x (see PyroWaveNegotiation.h)
+            snprintf(payloadStr, sizeof(payloadStr), "%d",
+                     NegotiatedPyroWaveBitStreamFormat != 0 ? NegotiatedPyroWaveBitStreamFormat : PYROWAVE_BITSTREAM_FORMAT_LEGACY);
+            err |= addAttributeString(&optionHead, "x-nv-vqos[0].bitStreamFormat", payloadStr);
 
             // Aurora-compatible attributes: their presence tells PyroWave hosts that
             // we parse record framing. We never ask for their adaptive modes.

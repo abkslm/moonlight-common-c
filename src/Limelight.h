@@ -260,21 +260,28 @@ typedef struct _DECODE_UNIT {
 #define VIDEO_FORMAT_AV1_HIGH8_444   0x4000 // AV1 High 4:4:4 8-bit profile
 #define VIDEO_FORMAT_AV1_HIGH10_444  0x8000 // AV1 High 4:4:4 10-bit profile
 
-// PyroWave intra-only GPU wavelet codec (Sunshine extension). The values match
-// the Aurora/Solarflare implementation. Every frame is independently decodable;
-// see moonlight-qt docs/pyrowave-protocol.md for the wire format.
-#define VIDEO_FORMAT_PYROWAVE           0x010000 // PyroWave 8-bit 4:2:0
-#define VIDEO_FORMAT_PYROWAVE_444       0x020000 // PyroWave 8-bit 4:4:4
-#define VIDEO_FORMAT_PYROWAVE_HDR10     0x040000 // PyroWave 10-bit 4:2:0 (HDR10 on HDR displays)
-#define VIDEO_FORMAT_PYROWAVE_HDR10_444 0x080000 // PyroWave 10-bit 4:4:4
+// PyroWave intra-only GPU wavelet codec (Sunshine protocol extension). Every frame
+// is independently decodable; see Vibepollo docs/pyrowave-protocol.md for the wire
+// format. These client-local values are the ones upstream moonlight-common-c
+// reserved for PyroWave (7a4d01a, "Reserve protocol values for PyroWave"), so they
+// can't collide with upstream's VIDEO_FORMAT_MPEG2 (0x00010000) and
+// VIDEO_FORMAT_H263P (0x00040000), which took the values PyroWave first used here.
+// They are never sent on the wire: which wire values a host gets (upstream-reserved
+// or the older Vibepollo ones) is decided per stream, see PyroWaveNegotiation.h.
+#define VIDEO_FORMAT_PYROWAVE           0x01000000 // PyroWave 8-bit 4:2:0
+#define VIDEO_FORMAT_PYROWAVE_444       0x02000000 // PyroWave 8-bit 4:4:4
+#define VIDEO_FORMAT_PYROWAVE_HDR10     0x04000000 // PyroWave 10-bit 4:2:0 (HDR10 on HDR displays)
+#define VIDEO_FORMAT_PYROWAVE_HDR10_444 0x08000000 // PyroWave 10-bit 4:4:4
 
 // Masks for clients to use to match video codecs without profile-specific details.
-#define VIDEO_FORMAT_MASK_H264     0x000F
-#define VIDEO_FORMAT_MASK_H265     0x0F00
-#define VIDEO_FORMAT_MASK_AV1      0xF000
-#define VIDEO_FORMAT_MASK_PYROWAVE 0x0F0000
-#define VIDEO_FORMAT_MASK_10BIT    0xCAA00
-#define VIDEO_FORMAT_MASK_YUV444   0xACC04
+#define VIDEO_FORMAT_MASK_H264     0x0000000F
+#define VIDEO_FORMAT_MASK_H265     0x00000F00
+#define VIDEO_FORMAT_MASK_AV1      0x0000F000
+#define VIDEO_FORMAT_MASK_PYROWAVE 0x0F000000
+// The 10-bit and 4:4:4 masks cover the PyroWave profiles too, so the SDP and /launch
+// code emit dynamicRangeMode, chromaSamplingType and hdrMode for them unchanged.
+#define VIDEO_FORMAT_MASK_10BIT    (0x0000AA00 | VIDEO_FORMAT_PYROWAVE_HDR10 | VIDEO_FORMAT_PYROWAVE_HDR10_444)
+#define VIDEO_FORMAT_MASK_YUV444   (0x0000CC04 | VIDEO_FORMAT_PYROWAVE_444 | VIDEO_FORMAT_PYROWAVE_HDR10_444)
 
 // PyroWave bitstream identity (first 8 hex digits of the pyrowave commit the
 // codec was vendored from). The bitstream has no version field of its own, so
@@ -565,16 +572,30 @@ void LiInitializeConnectionCallbacks(PCONNECTION_LISTENER_CALLBACKS clCallbacks)
 #define SCM_HEVC_REXT10_444 0x00100000 // Sunshine extension
 #define SCM_AV1_HIGH8_444   0x00200000 // Sunshine extension
 #define SCM_AV1_HIGH10_444  0x00400000 // Sunshine extension
-#define SCM_PYROWAVE           0x00800000 // Sunshine extension
-#define SCM_PYROWAVE_444       0x01000000 // Sunshine extension
-#define SCM_PYROWAVE_HDR10     0x02000000 // Sunshine extension
-#define SCM_PYROWAVE_HDR10_444 0x04000000 // Sunshine extension
+// PyroWave, upstream-reserved values (bits 27-30; bit 31 is left unused because
+// clients parse ServerCodecModeSupport into a signed int). Used only for PyroWave,
+// so a host advertising them offers PyroWave and gets bitStreamFormat 100.
+#define SCM_PYROWAVE           0x08000000
+#define SCM_PYROWAVE_444       0x10000000
+#define SCM_PYROWAVE_HDR10     0x20000000
+#define SCM_PYROWAVE_HDR10_444 0x40000000
+
+// PyroWave, the older values deployed by Vibepollo 2.x and the Aurora/Solarflare
+// hosts (bitStreamFormat 3). Upstream Sunshine later gave 0x00800000 and bitStreamFormat
+// 3 to MPEG-2 (SCM_MPEG2) and 0x02000000 to H.263+ (SCM_H263P), so these bits only
+// mean PyroWave when the host's RTSP DESCRIBE also names PyroWave.
+#define SCM_PYROWAVE_LEGACY           0x00800000
+#define SCM_PYROWAVE_LEGACY_444       0x01000000
+#define SCM_PYROWAVE_LEGACY_HDR10     0x02000000
+#define SCM_PYROWAVE_LEGACY_HDR10_444 0x04000000
 
 // SCM masks to identify various codec capabilities
 #define SCM_MASK_H264     (SCM_H264 | SCM_H264_HIGH8_444)
 #define SCM_MASK_HEVC     (SCM_HEVC | SCM_HEVC_MAIN10 | SCM_HEVC_REXT8_444 | SCM_HEVC_REXT10_444)
 #define SCM_MASK_AV1      (SCM_AV1_MAIN8 | SCM_AV1_MAIN10 | SCM_AV1_HIGH8_444 | SCM_AV1_HIGH10_444)
 #define SCM_MASK_PYROWAVE (SCM_PYROWAVE | SCM_PYROWAVE_444 | SCM_PYROWAVE_HDR10 | SCM_PYROWAVE_HDR10_444)
+#define SCM_MASK_PYROWAVE_LEGACY (SCM_PYROWAVE_LEGACY | SCM_PYROWAVE_LEGACY_444 | SCM_PYROWAVE_LEGACY_HDR10 | SCM_PYROWAVE_LEGACY_HDR10_444)
+// The legacy PyroWave bits stay out of these two: they overlap other codecs upstream.
 #define SCM_MASK_10BIT    (SCM_HEVC_MAIN10 | SCM_HEVC_REXT10_444 | SCM_AV1_MAIN10 | SCM_AV1_HIGH10_444 | SCM_PYROWAVE_HDR10 | SCM_PYROWAVE_HDR10_444)
 #define SCM_MASK_YUV444   (SCM_H264_HIGH8_444 | SCM_HEVC_REXT8_444 | SCM_HEVC_REXT10_444 | SCM_AV1_HIGH8_444 | SCM_AV1_HIGH10_444 | SCM_PYROWAVE_444 | SCM_PYROWAVE_HDR10_444)
 
@@ -1077,6 +1098,15 @@ bool LiGetHdrMetadata(PSS_HDR_METADATA metadata);
 // that encode PyroWave without advertising it use an unknown bitstream revision.
 // Valid after the RTSP handshake. This is a Sunshine protocol extension.
 const char* LiGetHostPyroWaveBitstreamId(void);
+
+// The x-nv-vqos[0].bitStreamFormat value a PyroWave stream was negotiated with:
+// PYROWAVE_BITSTREAM_FORMAT (100, the upstream-reserved value, for hosts advertising
+// SCM_PYROWAVE*) or PYROWAVE_BITSTREAM_FORMAT_LEGACY (3, Vibepollo 2.x and other
+// hosts advertising SCM_PYROWAVE_LEGACY*). 0 when the stream isn't PyroWave.
+// Valid after the RTSP handshake. For diagnostics; the stream is the same either way.
+#define PYROWAVE_BITSTREAM_FORMAT        100
+#define PYROWAVE_BITSTREAM_FORMAT_LEGACY 3
+int LiGetPyroWaveBitStreamFormat(void);
 
 // This function requests an IDR frame from the host. Typically this is done using DR_NEED_IDR, but clients
 // processing frames asynchronously may need to reset their decoder state even after returning DR_OK for

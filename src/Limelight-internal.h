@@ -24,6 +24,8 @@ extern CONNECTION_LISTENER_CALLBACKS ListenerCallbacks;
 extern DECODER_RENDERER_CALLBACKS VideoCallbacks;
 extern AUDIO_RENDERER_CALLBACKS AudioCallbacks;
 extern int NegotiatedVideoFormat;
+// x-nv-vqos[0].bitStreamFormat for a PyroWave stream (100 upstream, 3 legacy), else 0
+extern int NegotiatedPyroWaveBitStreamFormat;
 extern volatile bool ConnectionInterrupted;
 extern bool HighQualitySurroundSupported;
 extern bool HighQualitySurroundEnabled;
