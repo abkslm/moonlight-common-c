@@ -408,7 +408,7 @@ static bool transactRtspMessageTcp(PRTSP_MESSAGE request, PRTSP_MESSAGE response
     // returns HTTP 200 OK for the /launch request before the RTSP handshake port
     // is listening.
     do {
-        sock = connectTcpSocket(&RemoteAddr, AddrLen, RtspPortNumber, RTSP_CONNECT_TIMEOUT_SEC);
+        sock = connectHostTcpSocket(RtspPortNumber, RTSP_CONNECT_TIMEOUT_SEC);
         if (sock == INVALID_SOCKET) {
             *error = LastSocketError();
             if (*error == ECONNREFUSED) {
@@ -1047,8 +1047,15 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         ENetAddress address;
         ENetEvent event;
 
-        enet_address_set_address(&address, (struct sockaddr *)&RemoteAddr, AddrLen);
-        enet_address_set_port(&address, RtspPortNumber);
+        {
+            struct sockaddr_storage hostAddr;
+            SOCKADDR_LEN hostAddrLen;
+            unsigned short hostPort;
+
+            getHostDestination(IPPROTO_UDP, RtspPortNumber, &hostAddr, &hostAddrLen, &hostPort);
+            enet_address_set_address(&address, (struct sockaddr *)&hostAddr, hostAddrLen);
+            enet_address_set_port(&address, hostPort);
+        }
 
         // Create a client that can use 1 outgoing connection and 1 channel
         client = enet_host_create(RemoteAddr.ss_family, NULL, 1, 1, 0, 0);

@@ -6,6 +6,12 @@ static bool alreadyTerminated;
 static PLT_THREAD terminationCallbackThread;
 static int terminationCallbackErrorCode;
 
+// Connection redirection (LiSetConnectionRedirect). RedirectActive is decided per
+// connection, after name resolution; RedirectHost is the numeric host it applies to.
+static ConnRedirectCallback RedirectCallback;
+static bool RedirectActive;
+static char RedirectHost[INET6_ADDRSTRLEN];
+
 // Common globals
 char* RemoteAddrString;
 struct sockaddr_storage RemoteAddr;
@@ -206,6 +212,40 @@ static bool parseRtspPortNumberFromUrl(const char* rtspSessionUrl, uint16_t* por
     return true;
 }
 
+void LiSetConnectionRedirect(ConnRedirectCallback callback) {
+    RedirectCallback = callback;
+}
+
+void getHostDestination(int protocol, unsigned short port, struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen, unsigned short* outPort) {
+    memcpy(addr, &RemoteAddr, sizeof(*addr));
+    *addrLen = AddrLen;
+    *outPort = port;
+
+    if (!RedirectActive) {
+        return;
+    }
+
+    int localPort = RedirectCallback(protocol, RedirectHost, port);
+    if (localPort <= 0 || localPort > 65535) {
+        Limelog("Redirect for %s port %u (%s) failed; connecting directly\n",
+                RedirectHost, port, protocol == IPPROTO_TCP ? "TCP" : "UDP");
+        return;
+    }
+
+    LC_ASSERT(addr->ss_family == AF_INET);
+    ((struct sockaddr_in*)addr)->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    *outPort = (unsigned short)localPort;
+}
+
+SOCKET connectHostTcpSocket(unsigned short port, int timeoutSec) {
+    struct sockaddr_storage addr;
+    SOCKADDR_LEN addrLen;
+    unsigned short destPort;
+
+    getHostDestination(IPPROTO_TCP, port, &addr, &addrLen, &destPort);
+    return connectTcpSocket(&addr, addrLen, destPort, timeoutSec);
+}
+
 // Starts the connection to the streaming machine
 int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION streamConfig, PCONNECTION_LISTENER_CALLBACKS clCallbacks,
     PDECODER_RENDERER_CALLBACKS drCallbacks, PAUDIO_RENDERER_CALLBACKS arCallbacks, void* renderContext, int drFlags,
@@ -260,6 +300,8 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     ListenerCallbacks.connectionTerminated = ClInternalConnectionTerminated;
 
     memset(&LocalAddr, 0, sizeof(LocalAddr));
+    RedirectActive = false;
+    RedirectHost[0] = 0;
     NegotiatedVideoFormat = 0;
     NegotiatedPyroWaveBitStreamFormat = 0;
     memcpy(&StreamConfig, streamConfig, sizeof(StreamConfig));
@@ -380,6 +422,23 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
         goto Cleanup;
     }
 
+    // Ask the client whether connections to this host go through its redirect.
+    if (RedirectCallback != NULL && RemoteAddr.ss_family == AF_INET) {
+        addrToUrlSafeString(&RemoteAddr, RedirectHost, sizeof(RedirectHost));
+        RedirectActive = RedirectCallback(0, RedirectHost, 0) > 0;
+        if (RedirectActive) {
+            Limelog("Connections to %s are redirected through the client\n", RedirectHost);
+        }
+    }
+
+    if (RedirectActive) {
+        // Redirected traffic goes to loopback forwarders, so UDP sockets bind there.
+        struct sockaddr_in* local = (struct sockaddr_in*)&LocalAddr;
+        memset(&LocalAddr, 0, sizeof(LocalAddr));
+        local->sin_family = AF_INET;
+        local->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    }
+    else
     // Resolve LocalAddr by RemoteAddr.
     {
         SOCKADDR_LEN localAddrLen;

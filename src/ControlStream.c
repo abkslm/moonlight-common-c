@@ -1775,8 +1775,15 @@ int startControlStream(void) {
         enet_address_set_port(&localAddress, 0); // Wildcard port
 #endif
 
-        enet_address_set_address(&remoteAddress, (struct sockaddr *)&RemoteAddr, AddrLen);
-        enet_address_set_port(&remoteAddress, ControlPortNumber);
+        {
+            struct sockaddr_storage hostAddr;
+            SOCKADDR_LEN hostAddrLen;
+            unsigned short hostPort;
+
+            getHostDestination(IPPROTO_UDP, ControlPortNumber, &hostAddr, &hostAddrLen, &hostPort);
+            enet_address_set_address(&remoteAddress, (struct sockaddr *)&hostAddr, hostAddrLen);
+            enet_address_set_port(&remoteAddress, hostPort);
+        }
 
         // Create a client
         client = enet_host_create(RemoteAddr.ss_family,
@@ -1851,8 +1858,7 @@ int startControlStream(void) {
     else {
         // NB: Do NOT use ControlPortNumber here. 47995 is correct for these old versions.
         LC_ASSERT(ControlPortNumber == 0);
-        ctlSock = connectTcpSocket(&RemoteAddr, AddrLen,
-            47995, CONTROL_STREAM_TIMEOUT_SEC);
+        ctlSock = connectHostTcpSocket(47995, CONTROL_STREAM_TIMEOUT_SEC);
         if (ctlSock == INVALID_SOCKET) {
             stopping = true;
             return LastSocketFail();

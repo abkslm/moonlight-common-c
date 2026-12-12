@@ -62,8 +62,15 @@ static void VideoPingThreadProc(void* context) {
 
     LC_ASSERT(VideoPortNumber != 0);
 
-    memcpy(&saddr, &RemoteAddr, sizeof(saddr));
-    SET_PORT(&saddr, VideoPortNumber);
+    {
+        struct sockaddr_storage hostAddr;
+        SOCKADDR_LEN hostAddrLen;
+        unsigned short hostPort;
+
+        getHostDestination(IPPROTO_UDP, VideoPortNumber, &hostAddr, &hostAddrLen, &hostPort);
+        memcpy(&saddr, &hostAddr, sizeof(saddr));
+        SET_PORT(&saddr, hostPort);
+    }
 
     // We do not check for errors here. Socket errors will be handled
     // on the read-side in ReceiveThreadProc(). This avoids potential
@@ -419,8 +426,7 @@ int startVideoStream(void* rendererContext, int drFlags) {
 
     if (AppVersionQuad[0] == 3) {
         // Connect this socket to open port 47998 for our ping thread
-        firstFrameSocket = connectTcpSocket(&RemoteAddr, AddrLen,
-                                            FIRST_FRAME_PORT, FIRST_FRAME_TIMEOUT_SEC);
+        firstFrameSocket = connectHostTcpSocket(FIRST_FRAME_PORT, FIRST_FRAME_TIMEOUT_SEC);
         if (firstFrameSocket == INVALID_SOCKET) {
             VideoCallbacks.stop();
             stopVideoDepacketizer();

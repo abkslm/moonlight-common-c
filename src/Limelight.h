@@ -630,6 +630,23 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     PDECODER_RENDERER_CALLBACKS drCallbacks, PAUDIO_RENDERER_CALLBACKS arCallbacks, void* renderContext, int drFlags,
     void* audioContext, int arFlags);
 
+// Connection redirection, for clients that reach the host through an in-process
+// network stack (e.g. an embedded Tailscale node) rather than the OS.
+//
+// When a callback is set and the host resolves to an IPv4 address, the library first
+// asks whether to redirect that host at all by calling callback(0, host, 0); a return
+// value > 0 means yes. Then every connection to the host (each TCP connection, each UDP
+// destination and each ENet peer) calls callback(protocol, host, port), where protocol is
+// IPPROTO_TCP or IPPROTO_UDP and port is the host port. Returning a port in 1..65535 sends
+// that traffic to 127.0.0.1:<returned port> instead of host:port, and UDP sockets are bound
+// to 127.0.0.1. A return value <= 0 connects to the host directly.
+//
+// host is the host's numeric IPv4 address. The callback runs on the thread that called
+// LiStartConnection() and on streaming threads, so it must be thread-safe. Set it (or NULL
+// to clear it) before LiStartConnection(); it stays set for later connections.
+typedef int (*ConnRedirectCallback)(int protocol, const char* host, unsigned short port);
+void LiSetConnectionRedirect(ConnRedirectCallback callback);
+
 // This function stops streaming. This function is not thread-safe.
 void LiStopConnection(void);
 

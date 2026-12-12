@@ -18,6 +18,14 @@ extern char* RemoteAddrString;
 extern struct sockaddr_storage RemoteAddr;
 extern struct sockaddr_storage LocalAddr;
 extern SOCKADDR_LEN AddrLen;
+
+// Where traffic for the host's `port` goes: RemoteAddr, or the loopback forwarder a
+// connection redirect (LiSetConnectionRedirect) chose. protocol is IPPROTO_TCP or
+// IPPROTO_UDP. *addr gets the address (port not set) and *outPort the port to use.
+void getHostDestination(int protocol, unsigned short port, struct sockaddr_storage* addr, SOCKADDR_LEN* addrLen, unsigned short* outPort);
+
+// connectTcpSocket to the host's `port`, honouring connection redirection.
+SOCKET connectHostTcpSocket(unsigned short port, int timeoutSec);
 extern int AppVersionQuad[4];
 extern STREAM_CONFIGURATION StreamConfig;
 extern CONNECTION_LISTENER_CALLBACKS ListenerCallbacks;

@@ -41,8 +41,15 @@ static void AudioPingThreadProc(void* context) {
 
     LC_ASSERT(AudioPortNumber != 0);
 
-    memcpy(&saddr, &RemoteAddr, sizeof(saddr));
-    SET_PORT(&saddr, AudioPortNumber);
+    {
+        struct sockaddr_storage hostAddr;
+        SOCKADDR_LEN hostAddrLen;
+        unsigned short hostPort;
+
+        getHostDestination(IPPROTO_UDP, AudioPortNumber, &hostAddr, &hostAddrLen, &hostPort);
+        memcpy(&saddr, &hostAddr, sizeof(saddr));
+        SET_PORT(&saddr, hostPort);
+    }
 
     // We do not check for errors here. Socket errors will be handled
     // on the read-side in ReceiveThreadProc(). This avoids potential
